@@ -1,0 +1,151 @@
+"""
+End-to-end pairs trading backtest.
+
+Pipeline (strictly in order, no leakage):
+  1. Download closing prices for a small universe of energy ETFs
+  2. Split into training (60%) and test (40%) — wall in time
+  3. Screen all pairs on training data to pick the most cointegrated pair
+  4. Estimate beta on training data only
+  5. Run the strategy on test data using the training beta
+  6. Report metrics via the reused metrics module
+
+The key discipline: steps 3 and 4 are blind to the test period.
+"""
+
+import sys
+from pathlib import Path
+
+# Allow running from the repo root without installing the package
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pandas as pd
+from src.pairs.data import DataHandler, train_test_split
+from src.pairs.stats import engle_granger
+from src.pairs.screener import rank_pairs
+from src.pairs.strategy import PairsStrategy, KalmanPairsStrategy
+from src.pairs.portfolio import Portfolio
+from src.pairs.engine import Engine
+from src.pairs.execution import ExecutionHandler
+from src.pairs import metrics
+
+# -- Configuration -------------------------------------------------------------
+
+TICKERS    = ["XLE", "XOM", "CVX"]   # energy ETFs / stocks — economically linked
+START      = "2018-01-01"
+END        = "2023-12-31"
+TRAIN_RATIO = 0.6                     # first 60% = training; last 40% = test
+LOOKBACK   = 60                       # rolling window for z-score (trading days)
+ENTRY_Z    = 2.0                      # enter when |z| exceeds this
+EXIT_Z     = 0.5                      # exit when |z| falls back below this
+QUANTITY   = 100                      # shares of the A leg per trade
+COMMISSION = 1.0                      # $ per trade per leg
+SLIPPAGE   = 0.0005                   # 5 bps per side
+
+# -- Step 1: Load data ----------------------------------------------------------
+
+print("Loading price data...")
+handler = DataHandler(TICKERS, start=START, end=END)
+handler.load()
+all_prices = handler.prices
+
+if all_prices.empty:
+    print("\nERROR: No price data was downloaded.")
+    print("yfinance rate-limits by IP. Wait ~1 hour and try again.")
+    print("Once the first download succeeds it is cached to data/prices.csv")
+    print("and all future runs will be instant.\n")
+    raise SystemExit(1)
+
+print(f"  {len(all_prices)} trading days loaded for {TICKERS}\n")
+
+# -- Step 2: Train / test split -------------------------------------------------
+
+train_prices, test_prices = train_test_split(all_prices, train_ratio=TRAIN_RATIO)
+print(f"Training period : {train_prices.index[0].date()} to {train_prices.index[-1].date()}  ({len(train_prices)} days)")
+print(f"Test period     : {test_prices.index[0].date()} to {test_prices.index[-1].date()}  ({len(test_prices)} days)\n")
+
+# -- Step 3: Screen pairs on training data only --------------------------------
+
+print("Screening pairs on training data...")
+pair_rankings = rank_pairs(train_prices)
+print(pair_rankings.to_string(index=False))
+print()
+
+best = pair_rankings.iloc[0]
+ticker_a, ticker_b = best["ticker_a"], best["ticker_b"]
+
+if not best["is_cointegrated"]:
+    print("WARNING: best pair is not significantly cointegrated (p > 0.05). Proceeding anyway.")
+else:
+    print(f"Selected pair : {ticker_a} / {ticker_b}  (p={best['p_value']:.4f})")
+
+# -- Step 4: Estimate beta on training data only ----------------------------------
+
+beta, _, p_value, is_coint = engle_granger(train_prices[ticker_a], train_prices[ticker_b])
+print(f"Training beta : {beta:.4f}")
+print(f"Training p    : {p_value:.4f}  ({'cointegrated' if is_coint else 'NOT cointegrated'})\n")
+
+# -- Step 5: Run strategy on test data with training beta -------------------------
+
+print("Running backtest on test period...")
+
+test_handler = DataHandler([ticker_a, ticker_b], start=START, end=END)
+test_handler.prices = test_prices[[ticker_a, ticker_b]]
+
+strategy  = PairsStrategy(ticker_a, ticker_b, beta=beta,
+                           entry_z=ENTRY_Z, exit_z=EXIT_Z, lookback=LOOKBACK)
+portfolio = Portfolio(initial_cash=100_000.0)
+execution = ExecutionHandler(commission=COMMISSION, slippage=SLIPPAGE)
+engine    = Engine(test_handler, strategy, portfolio, execution,
+                   ticker_a=ticker_a, ticker_b=ticker_b, beta=beta, quantity=QUANTITY)
+engine.run()
+
+# -- Step 6: Report metrics ----------------------------------------------------
+
+equity = portfolio.get_equity_curve()
+returns = equity.pct_change().dropna()
+hist = portfolio.get_history()
+n_trades = (hist["pos_a"].diff() != 0).sum()
+
+def print_metrics(label, portfolio):
+    equity  = portfolio.get_equity_curve()
+    returns = equity.pct_change().dropna()
+    hist    = portfolio.get_history()
+    n_trades = (hist["pos_a"].diff() != 0).sum()
+    print(f"\n  {label}")
+    print(f"  {'-'*36}")
+    print(f"  Total return       : {metrics.total_return(equity)*100:+.2f}%")
+    print(f"  CAGR               : {metrics.cagr(equity, 252)*100:+.2f}%")
+    print(f"  Sharpe ratio       : {metrics.sharpe(returns, 252):.2f}")
+    print(f"  Max drawdown       : {metrics.max_drawdown(equity)*100:.2f}%")
+    print(f"  # position changes : {n_trades}")
+
+
+print_metrics("Fixed-beta strategy", portfolio)
+
+# -- Step 7: Run Kalman-beta strategy on the same test period --------------------
+
+print("\nRunning Kalman-beta backtest on same test period...")
+
+kalman_handler  = DataHandler([ticker_a, ticker_b], start=START, end=END)
+kalman_handler.prices = test_prices[[ticker_a, ticker_b]]
+
+kalman_strategy  = KalmanPairsStrategy(ticker_a, ticker_b,
+                                        entry_z=ENTRY_Z, exit_z=EXIT_Z, lookback=LOOKBACK)
+kalman_portfolio = Portfolio(initial_cash=100_000.0)
+kalman_engine    = Engine(kalman_handler, kalman_strategy, kalman_portfolio,
+                          ExecutionHandler(commission=COMMISSION, slippage=SLIPPAGE),
+                          ticker_a=ticker_a, ticker_b=ticker_b,
+                          beta=0.0,       # placeholder — engine uses strategy.current_beta
+                          quantity=QUANTITY)
+kalman_engine.run()
+
+print_metrics("Kalman-beta strategy", kalman_portfolio)
+print(f"\n  Final Kalman beta : {kalman_strategy.current_beta:.4f}  "
+      f"(started at 0.0, adapted to the data)")
+
+print(f"\n{'-'*40}")
+print("Honest limitations:")
+print("  - Cointegration can break out-of-sample (regime risk).")
+print("  - Universe contains only surviving ETFs (survivorship bias).")
+print("  - Results are sensitive to the chosen train/test split date.")
+print("  - Kalman beta parameters (process/obs noise) are not optimised.")
