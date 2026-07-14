@@ -2,16 +2,16 @@ import pandas as pd
 import pytest
 from src.pairs.strategy import PairsStrategy
 
-# ── Shared synthetic scenario ─────────────────────────────────────────────────
+# Shared synthetic scenario
 #
 # B is constant at 100.  spread = A - 1.0*B = A - 100.
 # With lookback=5 and entry_z=1.5:
 #
-#  Bars 0-4  (warmup)  : spread ≈ 0±1   → z is NaN or mild  → signal = 0
-#  Bar  5    (spike up): spread = +10    → z ≈ +1.76 > 1.5   → signal = -1
-#  Bars 6-9  (normal)  : spread = 0      → |z| < 0.5 soon    → signal = 0
-#  Bar  10   (spike dn): spread = -10    → z ≈ -1.76 < -1.5  → signal = +1
-#  Bars 11+  (normal)  : spread = 0      → |z| < 0.5 soon    → signal = 0
+#  Bars 0-4  (warmup)  : spread ~ 0+/-1   -> z is NaN or mild  -> signal = 0
+#  Bar  5    (spike up): spread = +10    -> z ~ +1.76 > 1.5   -> signal = -1
+#  Bars 6-9  (normal)  : spread = 0      -> |z| < 0.5 soon    -> signal = 0
+#  Bar  10   (spike dn): spread = -10    -> z ~ -1.76 < -1.5  -> signal = +1
+#  Bars 11+  (normal)  : spread = 0      -> |z| < 0.5 soon    -> signal = 0
 
 N = 16
 DATES = pd.date_range("2020-01-01", periods=N, freq="B")
@@ -42,11 +42,11 @@ def run_all_bars(strategy):
     return results
 
 
-# ── Signal logic tests ────────────────────────────────────────────────────────
+# Signal logic tests
 
 def test_no_signal_during_warmup():
     """
-    First 4 bars (indices 0-3): rolling window hasn't filled yet → z is NaN → signal must be 0.
+    First 4 bars (indices 0-3): rolling window hasn't filled yet -> z is NaN -> signal must be 0.
     """
     strategy = make_strategy()
     for i in range(4):
@@ -58,7 +58,7 @@ def test_no_signal_during_warmup():
 
 def test_short_signal_after_spike_up():
     """
-    After the spike up at bar 5, z > entry_z → strategy should signal -1 (short spread).
+    After the spike up at bar 5, z > entry_z -> strategy should signal -1 (short spread).
     Spread too wide: sell A (expensive), buy B (cheap).
     """
     strategy = make_strategy()
@@ -69,7 +69,7 @@ def test_short_signal_after_spike_up():
 
 def test_long_signal_after_spike_down():
     """
-    After the spike down at bar 10, z < -entry_z → strategy should signal +1 (long spread).
+    After the spike down at bar 10, z < -entry_z -> strategy should signal +1 (long spread).
     Spread too narrow: buy A (cheap), sell B (expensive).
     """
     strategy = make_strategy()
@@ -101,7 +101,7 @@ def test_signal_is_never_outside_valid_set():
         assert signal in (-1, 0, 1), f"Invalid signal {signal} at {ts}"
 
 
-# ── Point-in-time test ────────────────────────────────────────────────────────
+# Point-in-time test
 
 def test_history_never_includes_future_bars():
     """

@@ -8,7 +8,7 @@ def rank_pairs(prices: pd.DataFrame, significance: float = 0.05) -> pd.DataFrame
     Tests every candidate pair in the universe and ranks them by cointegration strength.
 
     For each unique pair of tickers, runs Engle-Granger and records the p-value.
-    Returns a DataFrame sorted by p-value ascending — the most confidently
+    Returns a DataFrame sorted by p-value ascending, the most confidently
     cointegrated pairs (lowest p-value) come first.
 
     Args:

@@ -8,10 +8,10 @@ class Engine:
     signal, converts it into two orders (one per leg), executes them with costs,
     and updates the portfolio.
 
-    Signal → orders:
-        +1 (long spread)  → buy  quantity  shares of A, sell round(β*quantity) shares of B
-        -1 (short spread) → sell quantity  shares of A, buy  round(β*quantity) shares of B
-         0 (flat)         → close any open position in both legs
+    Signal -> orders:
+        +1 (long spread)  -> buy  quantity  shares of A, sell round(beta*quantity) shares of B
+        -1 (short spread) -> sell quantity  shares of A, buy  round(beta*quantity) shares of B
+         0 (flat)         -> close any open position in both legs
 
     Costs (commission + slippage) are applied to BOTH legs on every trade.
     """
@@ -44,8 +44,8 @@ class Engine:
             signal = self.strategy.on_bar(timestamp, history)
 
             # Translate signal into target share counts for each leg.
-            # Use strategy.current_beta so Kalman strategies get the live β;
-            # fixed-β strategies expose their constant via the same property.
+            # Use strategy.current_beta so Kalman strategies get the live beta;
+            # fixed-beta strategies expose their constant via the same property.
             beta = self.strategy.current_beta
             if signal == 1:
                 target_a = +self.quantity

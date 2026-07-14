@@ -9,12 +9,12 @@ from src.pairs.engine import Engine
 from src.pairs.execution import ExecutionHandler
 
 
-# ── Shared setup ──────────────────────────────────────────────────────────────
+# Shared setup
 #
 # Same synthetic scenario as test_strategy.py.
 # B is constant at 100; spread = A - 100.
-# Bar 5 triggers a short signal (-1): pos_a = -Q, pos_b = +round(β*Q).
-# Bar 10 triggers a long signal (+1): pos_a = +Q, pos_b = -round(β*Q).
+# Bar 5 triggers a short signal (-1): pos_a = -Q, pos_b = +round(beta*Q).
+# Bar 10 triggers a long signal (+1): pos_a = +Q, pos_b = -round(beta*Q).
 
 N = 16
 DATES = pd.date_range("2020-01-01", periods=N, freq="B")
@@ -39,13 +39,13 @@ def make_engine(commission=0.0, slippage=0.0):
     return engine, portfolio
 
 
-# ── Position tests ────────────────────────────────────────────────────────────
+# Position tests
 
 def test_short_spread_produces_correct_positions():
     """
     After a -1 signal (short spread):
-        pos_a should be -QUANTITY  (short A — the expensive leg)
-        pos_b should be +round(β*QUANTITY) (long B — the cheap leg)
+        pos_a should be -QUANTITY  (short A, the expensive leg)
+        pos_b should be +round(beta*QUANTITY) (long B, the cheap leg)
     """
     engine, portfolio = make_engine()
     engine.run()
@@ -67,8 +67,8 @@ def test_short_spread_produces_correct_positions():
 def test_long_spread_produces_correct_positions():
     """
     After a +1 signal (long spread):
-        pos_a should be +QUANTITY  (long A — the cheap leg)
-        pos_b should be -round(β*QUANTITY) (short B — the expensive leg)
+        pos_a should be +QUANTITY  (long A, the cheap leg)
+        pos_b should be -round(beta*QUANTITY) (short B, the expensive leg)
     """
     engine, portfolio = make_engine()
     engine.run()
@@ -84,12 +84,12 @@ def test_long_spread_produces_correct_positions():
     )
 
 
-# ── Equity formula test ───────────────────────────────────────────────────────
+# Equity formula test
 
 def test_equity_equals_cash_plus_positions():
     """
     At every bar: equity must equal cash + pos_a * price_a + pos_b * price_b.
-    This is the core accounting identity — it must hold exactly, to the penny.
+    This is the core accounting identity, it must hold exactly, to the penny.
     """
     engine, portfolio = make_engine()
     engine.run()
@@ -104,7 +104,7 @@ def test_equity_equals_cash_plus_positions():
         )
 
 
-# ── Cost tests ────────────────────────────────────────────────────────────────
+# Cost tests
 
 def test_costs_reduce_equity():
     """
@@ -147,20 +147,20 @@ def test_flat_position_produces_no_orders():
     assert (hist["cash"] == 100_000.0).all(), "Cash should not change with no trades"
 
 
-# ── leakage test ───────────────────────────────────────────────────────────────
+# leakage test
 
 def test_no_full_sample_leakage():
     """
-    The hedge ratio β must come from the training period only.
+    The hedge ratio beta must come from the training period only.
 
-    Proof of the in-sample bias problem: if you estimate β on the full dataset
+    Proof of the in-sample bias problem: if you estimate beta on the full dataset
     and then backtest on that same data, you've used future information to size
     the trade. This test shows concretely that:
 
       1. Train and test periods are strictly non-overlapping in time.
-      2. β estimated on full data differs from β on training data alone —
+      2. beta estimated on full data differs from beta on training data alone,
          meaning they are NOT the same number, and using the wrong one matters.
-      3. The strategy is constructed with the training-only β, not the full-sample β.
+      3. The strategy is constructed with the training-only beta, not the full-sample beta.
     """
     rng = np.random.default_rng(42)
     n = 200
@@ -176,18 +176,18 @@ def test_no_full_sample_leakage():
         "Training period must end before test period begins"
     )
 
-    # 2. β from full data is not the same as β from training data alone —
-    #    using the full-sample β would incorporate test-period information
+    # 2. beta from full data is not the same as beta from training data alone,
+    #    using the full-sample beta would incorporate test-period information
     beta_full, _, _, _ = engle_granger(prices["A"], prices["B"])
     beta_train, _, _, _ = engle_granger(train["A"], train["B"])
     assert abs(beta_full - beta_train) > 1e-6, (
-        "Full-sample β and train-only β should differ — if they're identical "
+        "Full-sample beta and train-only beta should differ, if they're identical "
         "something is wrong with the split"
     )
 
-    # 3. The strategy uses the train-only β — not the full-sample one
+    # 3. The strategy uses the train-only beta, not the full-sample one
     strategy = PairsStrategy("A", "B", beta=beta_train, entry_z=1.5, exit_z=0.5, lookback=20)
     assert strategy.beta == beta_train
     assert strategy.beta != beta_full, (
-        "Strategy must be built with train-only β, not full-sample β"
+        "Strategy must be built with train-only beta, not full-sample beta"
     )

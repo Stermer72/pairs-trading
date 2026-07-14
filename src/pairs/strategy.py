@@ -9,13 +9,13 @@ class PairsStrategy:
     Converts a z-score into a spread signal: +1 (long), -1 (short), or 0 (flat).
 
     Entry rule: when |z| crosses above entry_z, enter against the extreme.
-        z > +entry_z  → spread too wide  → short the spread (-1): sell A, buy B
-        z < -entry_z  → spread too narrow → long the spread (+1): buy A, sell B
+        z > +entry_z  -> spread too wide  -> short the spread (-1): sell A, buy B
+        z < -entry_z  -> spread too narrow -> long the spread (+1): buy A, sell B
 
-    Exit rule: when |z| falls back below exit_z, the spread is back to normal → go flat (0).
+    Exit rule: when |z| falls back below exit_z, the spread is back to normal -> go flat (0).
 
-    Only uses history up to and including the current bar — no future data.
-    Uses a fixed β estimated on training data.
+    Only uses history up to and including the current bar, no future data.
+    Uses a fixed beta estimated on training data.
     """
 
     def __init__(
@@ -64,18 +64,18 @@ class PairsStrategy:
 
 class KalmanPairsStrategy:
     """
-    Like PairsStrategy but uses a Kalman filter to track a time-varying β.
+    Like PairsStrategy but uses a Kalman filter to track a time-varying beta.
 
     At each bar, the Kalman filter:
-      1. Produces an innovation (= A_t − β_prior * B_t) using yesterday's β.
+      1. Produces an innovation (= A_t - beta_prior * B_t) using yesterday's beta.
          This innovation is the "spread" for this bar.
-      2. Updates β toward what today's prices imply.
+      2. Updates beta toward what today's prices imply.
 
     The z-score is computed over the running series of innovations (spreads),
-    using a rolling window — same entry/exit logic as the fixed-β strategy.
+    using a rolling window, same entry/exit logic as the fixed-beta strategy.
 
     Because the filter is purely recursive, it is automatically point-in-time:
-    β at bar t depends only on prices seen up to bar t.
+    beta at bar t depends only on prices seen up to bar t.
     """
 
     def __init__(
@@ -99,7 +99,7 @@ class KalmanPairsStrategy:
 
     @property
     def current_beta(self) -> float:
-        """Current Kalman β estimate — updates every bar."""
+        """Current Kalman beta estimate, updates every bar."""
         return self.kalman.beta
 
     def on_bar(self, timestamp, history: pd.DataFrame) -> int:

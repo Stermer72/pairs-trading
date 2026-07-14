@@ -3,16 +3,18 @@ Visual breakdown of the pairs trading backtest.
 
 Generates 6 panels:
   1. Raw prices (full period) with train/test split line
-  2. Spread (A - beta*B) — should look stationary in training, less so in test
+  2. Spread (A - beta*B), should look stationary in training, less so in test
   3. Z-score in the test period with entry/exit threshold lines
   4. Trade signals overlaid on price chart (test period only)
-  5. Equity curves — fixed-beta vs Kalman-beta
-  6. Kalman beta evolution — how the hedge ratio drifted over the test period
+  5. Equity curves, fixed-beta vs Kalman-beta
+  6. Kalman beta evolution, how the hedge ratio drifted over the test period
 
-Change TICKERS, START, END, TRAIN_RATIO at the top to experiment with different data.
-Delete data/prices.csv first if you want to re-download different tickers.
+Pass --tickers, --start, --end, or --train-ratio to experiment with different
+data, e.g.  python scripts/visualize_backtest.py --tickers GLD GDX SLV
+Use --refresh to discard the cached prices and download fresh data.
 """
 
+import argparse
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -32,19 +34,47 @@ from src.pairs.engine import Engine
 from src.pairs.execution import ExecutionHandler
 from src.pairs import metrics
 
-# ── Configuration — change these to experiment ────────────────────────────────
-TICKERS     = ["XLE", "XOM", "CVX"]
-START       = "2018-01-01"
-END         = "2023-12-31"
-TRAIN_RATIO = 0.6
-LOOKBACK    = 60
-ENTRY_Z     = 2.0
-EXIT_Z      = 0.5
-QUANTITY    = 100
-COMMISSION  = 1.0
-SLIPPAGE    = 0.0005
+# Configuration: defaults reproduce the README chart
+parser = argparse.ArgumentParser(
+    description="Run the pairs backtest and draw the six-panel diagnostic chart."
+)
+parser.add_argument("--tickers", nargs="+", default=["XLE", "XOM", "CVX"],
+                    help="universe of tickers to screen")
+parser.add_argument("--start", default="2018-01-01", help="start date, YYYY-MM-DD")
+parser.add_argument("--end", default="2023-12-31", help="end date, YYYY-MM-DD")
+parser.add_argument("--train-ratio", type=float, default=0.6,
+                    help="fraction of the data used for training")
+parser.add_argument("--lookback", type=int, default=60,
+                    help="rolling z-score window in trading days")
+parser.add_argument("--entry-z", type=float, default=2.0, help="entry threshold on |z|")
+parser.add_argument("--exit-z", type=float, default=0.5, help="exit threshold on |z|")
+parser.add_argument("--quantity", type=int, default=100, help="shares of the A leg per trade")
+parser.add_argument("--commission", type=float, default=1.0, help="dollars per trade per leg")
+parser.add_argument("--slippage", type=float, default=0.0005, help="slippage fraction per side")
+parser.add_argument("--refresh", action="store_true",
+                    help="delete the cached data/prices.csv and download fresh data")
+parser.add_argument("--no-show", action="store_true",
+                    help="save the chart to outputs/ without opening a window")
+args = parser.parse_args()
 
-# ── Run the full pipeline ─────────────────────────────────────────────────────
+TICKERS     = args.tickers
+START       = args.start
+END         = args.end
+TRAIN_RATIO = args.train_ratio
+LOOKBACK    = args.lookback
+ENTRY_Z     = args.entry_z
+EXIT_Z      = args.exit_z
+QUANTITY    = args.quantity
+COMMISSION  = args.commission
+SLIPPAGE    = args.slippage
+
+if args.refresh:
+    cache = Path(__file__).resolve().parents[1] / "data" / "prices.csv"
+    if cache.exists():
+        cache.unlink()
+        print(f"Deleted cache {cache}")
+
+# Run the full pipeline
 print("Loading data...")
 handler = DataHandler(TICKERS, start=START, end=END)
 handler.load()
@@ -113,7 +143,7 @@ kalman_beta_series = pd.Series(kalman_betas, index=test_prices.index)
 
 print("Plotting...")
 
-# ── Figure layout ─────────────────────────────────────────────────────────────
+# Figure layout
 fig, axes = plt.subplots(3, 2, figsize=(16, 14))
 fig.suptitle(
     f"Pairs Trading: {ticker_a} / {ticker_b}   |   "
@@ -132,7 +162,7 @@ def shade_split(ax):
     ax.axvspan(split_date, all_prices.index[-1], alpha=0.10, color="darkorange", label="Test")
     ax.axvline(split_date, color="black", linewidth=1.2, linestyle="--", alpha=0.6)
 
-# ── Panel 1: Raw prices (normalised to 100 at start) ─────────────────────────
+# Panel 1: Raw prices (normalised to 100 at start)
 ax = axes[0, 0]
 norm = all_prices / all_prices.iloc[0] * 100
 for col in norm.columns:
@@ -148,7 +178,7 @@ ax.grid(alpha=0.3)
 ax.text(split_date, ax.get_ylim()[1]*0.97, " train | test",
         fontsize=8, color="black", alpha=0.7)
 
-# ── Panel 2: Spread over full period ─────────────────────────────────────────
+# Panel 2: Spread over full period
 ax = axes[0, 1]
 ax.plot(full_spread.index, full_spread, color="purple", linewidth=0.9, label="Spread")
 # Rolling mean and bands on training period
@@ -162,7 +192,7 @@ ax.set_ylabel("Spread ($)")
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
 
-# ── Panel 3: Z-score in test period ──────────────────────────────────────────
+# Panel 3: Z-score in test period
 ax = axes[1, 0]
 ax.plot(test_z.index, test_z, color="royalblue", linewidth=0.9, label="Z-score")
 ax.axhline( ENTRY_Z,  color="red",   linewidth=1.2, linestyle="--", label=f"+{ENTRY_Z} entry (short A)")
@@ -174,12 +204,12 @@ ax.axhline(0,         color="black", linewidth=0.6, alpha=0.4)
 pos = fixed_pos.reindex(test_z.index).fillna(0)
 ax.fill_between(test_z.index, ENTRY_Z,  test_z, where=(pos == -1), alpha=0.15, color="red",   label="Short position")
 ax.fill_between(test_z.index, -ENTRY_Z, test_z, where=(pos == +1), alpha=0.15, color="green", label="Long position")
-ax.set_title("3. Z-score (test period)  — entry/exit signals")
+ax.set_title("3. Z-score (test period) with entry/exit signals")
 ax.set_ylabel("Standard deviations")
 ax.legend(fontsize=8, loc="upper right")
 ax.grid(alpha=0.3)
 
-# ── Panel 4: Trade signals on price chart (test period) ──────────────────────
+# Panel 4: Trade signals on price chart (test period)
 ax = axes[1, 1]
 a_prices = test_prices[ticker_a]
 b_prices = test_prices[ticker_b]
@@ -201,7 +231,7 @@ ax.set_ylabel("Price ($)")
 ax.legend(fontsize=8)
 ax.grid(alpha=0.3)
 
-# ── Panel 5: Equity curves ────────────────────────────────────────────────────
+# Panel 5: Equity curves
 ax = axes[2, 0]
 ax.plot(fixed_equity.index,  fixed_equity,  color="steelblue",  linewidth=1.2, label="Fixed-beta strategy")
 ax.plot(kalman_equity.index, kalman_equity, color="darkorange", linewidth=1.2, label="Kalman-beta strategy")
@@ -218,12 +248,12 @@ ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"${x:,.0f}"))
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
 
-# ── Panel 6: Kalman beta evolution ───────────────────────────────────────────
+# Panel 6: Kalman beta evolution
 ax = axes[2, 1]
 ax.plot(kalman_beta_series.index, kalman_beta_series, color="purple", linewidth=1.1, label="Kalman beta")
 ax.axhline(beta, color="steelblue", linewidth=1.0, linestyle="--",
            label=f"Fixed training beta ({beta:.3f})")
-ax.set_title(f"6. Kalman beta evolution (test period)  — final: {kalman_beta_series.iloc[-1]:.3f}")
+ax.set_title(f"6. Kalman beta evolution (test period), final beta: {kalman_beta_series.iloc[-1]:.3f}")
 ax.set_ylabel("Hedge ratio (beta)")
 ax.legend(fontsize=9)
 ax.grid(alpha=0.3)
@@ -234,4 +264,5 @@ out_path = Path("outputs/backtest_charts.png")
 out_path.parent.mkdir(exist_ok=True)
 plt.savefig(out_path, dpi=150, bbox_inches="tight")
 print(f"Saved to {out_path}")
-plt.show()
+if not args.no_show:
+    plt.show()

@@ -4,16 +4,16 @@ from src.pairs.kalman import KalmanHedgeRatio
 from src.pairs.strategy import KalmanPairsStrategy
 
 
-# ── KalmanHedgeRatio tests ────────────────────────────────────────────────────
+# KalmanHedgeRatio tests
 
 def test_filter_converges_to_true_beta():
     """
-    With A = 1.5 * B + small_noise (true β = 1.5), the filter should converge
-    to β ≈ 1.5 after enough bars. This confirms the recursion is correct.
+    With A = 1.5 * B + small_noise (true beta = 1.5), the filter should converge
+    to beta ~ 1.5 after enough bars. This confirms the recursion is correct.
 
     Note: B prices around 100 help convergence because a large B value means
-    each bar gives a lot of information about β (high signal-to-noise ratio
-    in the observation equation A = β * B + noise).
+    each bar gives a lot of information about beta (high signal-to-noise ratio
+    in the observation equation A = beta * B + noise).
     """
     rng = np.random.default_rng(0)
     n = 300
@@ -24,17 +24,17 @@ def test_filter_converges_to_true_beta():
     for ai, bi in zip(a, b):
         kf.update(ai, bi)
 
-    assert abs(kf.beta - 1.5) < 0.1, f"Expected β ≈ 1.5, got {kf.beta:.4f}"
+    assert abs(kf.beta - 1.5) < 0.1, f"Expected beta ~ 1.5, got {kf.beta:.4f}"
 
 
 def test_filter_adapts_to_regime_change():
     """
-    The Kalman filter's main advantage over fixed β: when the true relationship
+    The Kalman filter's main advantage over fixed beta: when the true relationship
     between A and B shifts mid-series, the filter adapts.
 
-    Setup: true β = 1.0 for first 150 bars, then shifts to 2.0.
-    A fixed OLS β estimated on the full series would be stuck near 1.5.
-    The Kalman β at the end should be closer to 2.0.
+    Setup: true beta = 1.0 for first 150 bars, then shifts to 2.0.
+    A fixed OLS beta estimated on the full series would be stuck near 1.5.
+    The Kalman beta at the end should be closer to 2.0.
     """
     rng = np.random.default_rng(1)
     n = 300
@@ -48,15 +48,15 @@ def test_filter_adapts_to_regime_change():
     for ai, bi in zip(a, b):
         kf.update(ai, bi)
 
-    # After the shift, Kalman β should have moved past 1.5 toward 2.0
+    # After the shift, Kalman beta should have moved past 1.5 toward 2.0
     assert kf.beta > 1.5, (
-        f"Kalman β should have adapted toward 2.0 after regime shift, got {kf.beta:.4f}"
+        f"Kalman beta should have adapted toward 2.0 after regime shift, got {kf.beta:.4f}"
     )
 
 
 def test_filter_point_in_time():
     """
-    The Kalman β at bar t must be identical whether or not future bars exist.
+    The Kalman beta at bar t must be identical whether or not future bars exist.
     The recursion is inherently point-in-time: bar t's output depends only on
     bars 0..t, so deleting bars t+1.. cannot change it.
     """
@@ -73,7 +73,7 @@ def test_filter_point_in_time():
         kf1.update(ai, bi)
     beta_truncated = kf1.beta
 
-    # Run 2: filter runs through all 100 bars; record β at bar t
+    # Run 2: filter runs through all 100 bars; record beta at bar t
     kf2 = KalmanHedgeRatio()
     beta_at_t_full = None
     for i, (ai, bi) in enumerate(zip(a, b)):
@@ -82,14 +82,14 @@ def test_filter_point_in_time():
             beta_at_t_full = kf2.beta
 
     assert abs(beta_truncated - beta_at_t_full) < 1e-12, (
-        f"Kalman β at bar {t} changed when future bars were added — look-ahead leak!"
+        f"Kalman beta at bar {t} changed when future bars were added; this indicates a look-ahead leak"
     )
 
 
 def test_uncertainty_shrinks_with_more_data():
     """
-    P (estimation uncertainty) should decrease as more observations arrive —
-    the filter becomes more confident in its β estimate over time.
+    P (estimation uncertainty) should decrease as more observations arrive,
+    the filter becomes more confident in its beta estimate over time.
     """
     rng = np.random.default_rng(3)
     n = 200
@@ -110,9 +110,9 @@ def test_uncertainty_shrinks_with_more_data():
 
 def test_update_returns_innovation():
     """
-    update() must return A − β_prior * B (the innovation using the prior β).
-    Hand check: start with β=1.0, P=1.0. Call update(a=150, b=100).
-    innovation = 150 − 1.0*100 = 50.
+    update() must return A - beta_prior * B (the innovation using the prior beta).
+    Hand check: start with beta=1.0, P=1.0. Call update(a=150, b=100).
+    innovation = 150 - 1.0*100 = 50.
     """
     kf = KalmanHedgeRatio(process_noise=1e-4, obs_noise=1.0)
     kf.beta = 1.0
@@ -131,7 +131,7 @@ def test_zero_b_price_is_safe():
     assert result == 0.0
 
 
-# ── KalmanPairsStrategy tests ─────────────────────────────────────────────────
+# KalmanPairsStrategy tests
 
 def _make_kalman_scenario(n=120):
     """Synthetic price history for strategy tests."""
@@ -155,7 +155,7 @@ def test_kalman_strategy_signals_are_valid():
 
 
 def test_kalman_strategy_no_signal_before_warmup():
-    """First (lookback−1) bars: not enough innovations for the window → signal = 0."""
+    """First (lookback-1) bars: not enough innovations for the window -> signal = 0."""
     prices, dates = _make_kalman_scenario()
     lookback = 20
     strategy = KalmanPairsStrategy("A", "B", lookback=lookback)
@@ -167,7 +167,7 @@ def test_kalman_strategy_no_signal_before_warmup():
 
 def test_kalman_beta_updates_each_bar():
     """
-    current_beta should change as new bars arrive — verifying the filter
+    current_beta should change as new bars arrive, verifying the filter
     is actually updating and not frozen at its initial value of 0.
     """
     prices, dates = _make_kalman_scenario()
@@ -178,7 +178,7 @@ def test_kalman_beta_updates_each_bar():
         strategy.on_bar(dates[i], prices.iloc[: i + 1])
         betas.append(strategy.current_beta)
 
-    # β starts at 0 and should have moved substantially after 30 bars
-    assert betas[-1] != 0.0, "Kalman β never moved from initial value 0"
-    # β should not be the same every bar (it's updating)
-    assert len(set(round(b, 8) for b in betas)) > 1, "Kalman β never changed"
+    # beta starts at 0 and should have moved substantially after 30 bars
+    assert betas[-1] != 0.0, "Kalman beta never moved from initial value 0"
+    # beta should not be the same every bar (it's updating)
+    assert len(set(round(b, 8) for b in betas)) > 1, "Kalman beta never changed"

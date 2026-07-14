@@ -21,7 +21,7 @@ def make_universe():
 
 
 def test_rank_pairs_returns_all_combinations():
-    """With 3 tickers there are 3 unique pairs — all should appear."""
+    """With 3 tickers there are 3 unique pairs, all should appear."""
     prices = make_universe()
     results = rank_pairs(prices)
     assert len(results) == 3

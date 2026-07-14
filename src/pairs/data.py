@@ -7,7 +7,7 @@ class DataHandler:
     Downloads and serves daily closing prices for multiple tickers, one day at a time.
 
     At each step you get today's prices for all tickers plus the full history of
-    every past day. Prices from future days are never visible — the same
+    every past day. Prices from future days are never visible, the same
     point-in-time guarantee as my backtesting engine, extended to multiple symbols.
 
     Tickers are aligned to a common calendar: only days where every ticker has
@@ -31,8 +31,16 @@ class DataHandler:
         """
         cache_path = self.data_dir / "prices.csv"
 
+        cached = None
         if cache_path.exists():
-            df = pd.read_csv(cache_path, index_col=0, parse_dates=True)
+            cached = pd.read_csv(cache_path, index_col=0, parse_dates=True)
+            # A cache written for a different universe cannot serve this request;
+            # fall through to a fresh download in that case.
+            if not set(self.tickers).issubset(cached.columns):
+                cached = None
+
+        if cached is not None:
+            df = cached
         else:
             # Yahoo Finance chart API with browser impersonation via curl_cffi.
             # This bypasses both the SSL cert issue on Python 3.14/Windows and
@@ -84,8 +92,8 @@ class DataHandler:
         - history: a DataFrame of all prices UP TO AND INCLUDING today.
                    history.iloc[-1] is today; history.iloc[-2] is yesterday, etc.
 
-        The strategy should only ever read from history — never from anything
-        outside this iterator — to guarantee point-in-time correctness.
+        The strategy should only ever read from history, never from anything
+        outside this iterator, to guarantee point-in-time correctness.
         """
         if self.prices.empty:
             raise RuntimeError("Call load() before iterating.")
@@ -103,11 +111,11 @@ def train_test_split(
     Splits a price DataFrame into non-overlapping training and test periods.
 
     The training period is the first `train_ratio` fraction of dates;
-    the test period is the remaining dates. They never overlap — the last
+    the test period is the remaining dates. They never overlap, the last
     training date is strictly before the first test date.
 
     This is the structural guarantee that prevents in-sample bias:
-    β and pair selection use only training data; the backtest runs only
+    beta and pair selection use only training data; the backtest runs only
     on test data that was invisible during estimation.
     """
     split_idx = int(len(prices) * train_ratio)

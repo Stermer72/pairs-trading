@@ -6,13 +6,13 @@ from src.pairs.stats import adf_test, hedge_ratio, engle_granger
 RNG = np.random.default_rng(42)
 
 
-# ── ADF tests ──────────────────────────────────────────────────────────────────
+# ADF tests
 
 def test_adf_white_noise_is_stationary():
     """
     White noise: random numbers drawn independently around zero.
-    Has no memory — each value is unrelated to the last.
-    γ is strongly negative → ADF should confidently call it stationary.
+    Has no memory, each value is unrelated to the last.
+    gamma is strongly negative -> ADF should confidently call it stationary.
     """
     series = pd.Series(RNG.normal(0, 1, 500))
     _, p_value, is_stationary = adf_test(series)
@@ -23,7 +23,7 @@ def test_adf_white_noise_is_stationary():
 def test_adf_random_walk_is_not_stationary():
     """
     Random walk: each value is the previous value plus a random step (cumulative sum).
-    Drifts with no anchor — γ is near zero → ADF should not call it stationary.
+    Drifts with no anchor, gamma is near zero -> ADF should not call it stationary.
     """
     steps = RNG.normal(0, 1, 500)
     series = pd.Series(steps.cumsum())
@@ -55,18 +55,18 @@ def test_adf_statistic_more_negative_for_stationary():
     assert stat_noise < stat_walk
 
 
-# ── Hedge ratio tests ────────────────────────────────────────────────────────
+# Hedge ratio tests
 
 def test_hedge_ratio_recovers_known_beta():
     """
-    Build a synthetic pair where A = 2.5 * B + noise (true β = 2.5).
-    OLS regression should recover β close to 2.5.
+    Build a synthetic pair where A = 2.5 * B + noise (true beta = 2.5).
+    OLS regression should recover beta close to 2.5.
     """
     rng = np.random.default_rng(0)
     b = pd.Series(rng.normal(100, 5, 500))   # B is just random prices around 100
-    a = 2.5 * b + rng.normal(0, 1, 500)      # A tracks B with true β=2.5, plus small noise
+    a = 2.5 * b + rng.normal(0, 1, 500)      # A tracks B with true beta=2.5, plus small noise
     beta = hedge_ratio(a, b)
-    assert abs(beta - 2.5) < 0.1, f"Expected β≈2.5, got {beta:.4f}"
+    assert abs(beta - 2.5) < 0.1, f"Expected beta~2.5, got {beta:.4f}"
 
 
 def test_hedge_ratio_returns_float():
@@ -77,7 +77,7 @@ def test_hedge_ratio_returns_float():
     assert isinstance(beta, float)
 
 
-# ── Engle-Granger tests ──────────────────────────────────────────────────────
+# Engle-Granger tests
 
 def make_cointegrated_pair(rng, n=500, true_beta=1.5):
     """
@@ -128,4 +128,4 @@ def test_engle_granger_beta_close_to_true_value():
     true_beta = 1.5
     a, b = make_cointegrated_pair(rng, true_beta=true_beta)
     beta, _, _, _ = engle_granger(a, b)
-    assert abs(beta - true_beta) < 0.15, f"Expected β≈{true_beta}, got {beta:.4f}"
+    assert abs(beta - true_beta) < 0.15, f"Expected beta~{true_beta}, got {beta:.4f}"

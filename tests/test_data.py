@@ -18,7 +18,7 @@ def make_handler(tmp_path):
 
 
 def test_bars_come_out_in_chronological_order(tmp_path):
-    """Timestamps must be strictly increasing — no jumps back in time."""
+    """Timestamps must be strictly increasing, no jumps back in time."""
     handler, _ = make_handler(tmp_path)
     timestamps = [ts for ts, _ in handler]
     assert timestamps == sorted(timestamps)
@@ -39,7 +39,7 @@ def test_history_grows_by_one_each_step(tmp_path):
 
 
 def test_current_bar_is_last_row_of_history(tmp_path):
-    """The timestamp yielded must match the last row in history — today is visible."""
+    """The timestamp yielded must match the last row in history, today is visible."""
     handler, _ = make_handler(tmp_path)
     for timestamp, history in handler:
         assert history.index[-1] == timestamp

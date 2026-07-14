@@ -3,7 +3,7 @@ End-to-end pairs trading backtest.
 
 Pipeline (strictly in order, no leakage):
   1. Download closing prices for a small universe of energy ETFs
-  2. Split into training (60%) and test (40%) — wall in time
+  2. Split into training (60%) and test (40%) with a hard chronological wall
   3. Screen all pairs on training data to pick the most cointegrated pair
   4. Estimate beta on training data only
   5. Run the strategy on test data using the training beta
@@ -12,6 +12,7 @@ Pipeline (strictly in order, no leakage):
 The key discipline: steps 3 and 4 are blind to the test period.
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -29,17 +30,46 @@ from src.pairs.execution import ExecutionHandler
 from src.pairs import metrics
 
 # -- Configuration -------------------------------------------------------------
+# Defaults reproduce the README output; override from the command line, e.g.
+#   python scripts/run_pairs_backtest.py --tickers GLD GDX SLV --entry-z 1.5
 
-TICKERS    = ["XLE", "XOM", "CVX"]   # energy ETFs / stocks — economically linked
-START      = "2018-01-01"
-END        = "2023-12-31"
-TRAIN_RATIO = 0.6                     # first 60% = training; last 40% = test
-LOOKBACK   = 60                       # rolling window for z-score (trading days)
-ENTRY_Z    = 2.0                      # enter when |z| exceeds this
-EXIT_Z     = 0.5                      # exit when |z| falls back below this
-QUANTITY   = 100                      # shares of the A leg per trade
-COMMISSION = 1.0                      # $ per trade per leg
-SLIPPAGE   = 0.0005                   # 5 bps per side
+parser = argparse.ArgumentParser(
+    description="Screen a universe for the most cointegrated pair and backtest "
+                "fixed-beta and Kalman-beta strategies on the test period."
+)
+parser.add_argument("--tickers", nargs="+", default=["XLE", "XOM", "CVX"],
+                    help="universe of tickers to screen (three or more)")
+parser.add_argument("--start", default="2018-01-01", help="start date, YYYY-MM-DD")
+parser.add_argument("--end", default="2023-12-31", help="end date, YYYY-MM-DD")
+parser.add_argument("--train-ratio", type=float, default=0.6,
+                    help="fraction of the data used for training")
+parser.add_argument("--lookback", type=int, default=60,
+                    help="rolling z-score window in trading days")
+parser.add_argument("--entry-z", type=float, default=2.0, help="entry threshold on |z|")
+parser.add_argument("--exit-z", type=float, default=0.5, help="exit threshold on |z|")
+parser.add_argument("--quantity", type=int, default=100, help="shares of the A leg per trade")
+parser.add_argument("--commission", type=float, default=1.0, help="dollars per trade per leg")
+parser.add_argument("--slippage", type=float, default=0.0005, help="slippage fraction per side")
+parser.add_argument("--refresh", action="store_true",
+                    help="delete the cached data/prices.csv and download fresh data")
+args = parser.parse_args()
+
+TICKERS    = args.tickers
+START      = args.start
+END        = args.end
+TRAIN_RATIO = args.train_ratio
+LOOKBACK   = args.lookback
+ENTRY_Z    = args.entry_z
+EXIT_Z     = args.exit_z
+QUANTITY   = args.quantity
+COMMISSION = args.commission
+SLIPPAGE   = args.slippage
+
+if args.refresh:
+    cache = Path(__file__).resolve().parents[1] / "data" / "prices.csv"
+    if cache.exists():
+        cache.unlink()
+        print(f"Deleted cache {cache}")
 
 # -- Step 1: Load data ----------------------------------------------------------
 
@@ -135,7 +165,7 @@ kalman_portfolio = Portfolio(initial_cash=100_000.0)
 kalman_engine    = Engine(kalman_handler, kalman_strategy, kalman_portfolio,
                           ExecutionHandler(commission=COMMISSION, slippage=SLIPPAGE),
                           ticker_a=ticker_a, ticker_b=ticker_b,
-                          beta=0.0,       # placeholder — engine uses strategy.current_beta
+                          beta=0.0,       # placeholder, engine uses strategy.current_beta
                           quantity=QUANTITY)
 kalman_engine.run()
 
@@ -144,7 +174,7 @@ print(f"\n  Final Kalman beta : {kalman_strategy.current_beta:.4f}  "
       f"(started at 0.0, adapted to the data)")
 
 print(f"\n{'-'*40}")
-print("Honest limitations:")
+print("Limitations:")
 print("  - Cointegration can break out-of-sample (regime risk).")
 print("  - Universe contains only surviving ETFs (survivorship bias).")
 print("  - Results are sensitive to the chosen train/test split date.")
